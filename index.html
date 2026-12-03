@@ -405,7 +405,7 @@
       </section>
 
       <section class="page" id="trees">
-        <header class="topbar"><div><h1>Ağaç Dikme Bahçesi</h1><p>Bir fidan seçin, üç kez sulayın ve bahçenize dikin.</p></div><div class="stat"><span>DİKİLEN AĞAÇ</span><strong id="treeCount">0</strong></div></header>
+        <header class="topbar"><div><h1>Ağaç Dikme Bahçesi</h1><p>Fidanı elle sulayın veya testi tüm soruları doğru yanıtlayarak sulama kazanın.</p></div><div class="stat"><span>DİKİLEN AĞAÇ</span><strong id="treeCount">0</strong></div></header>
         <div class="tree-layout">
           <div class="card tree-card">
             <div class="eyebrow">FİDANINI SEÇ</div>
@@ -496,6 +496,7 @@
         equipped:profile.equipped&&typeof profile.equipped==="object"&&!Array.isArray(profile.equipped)?profile.equipped:{},
         scores:Array.isArray(profile.scores)?profile.scores.filter(record=>record&&typeof record.name==="string"&&isSafeNumber(record.score)):[],
         treesPlanted:isSafeNumber(profile.treesPlanted)?profile.treesPlanted:0,
+        wateringProgress:Number.isInteger(profile.wateringProgress)&&profile.wateringProgress>=0?Math.min(profile.wateringProgress,3):0,
         missions:profile.missions&&typeof profile.missions.date==="string"&&Array.isArray(profile.missions.items)?{
           date:profile.missions.date,
           items:profile.missions.items.filter(item=>item&&typeof item.id==="string"&&typeof item.title==="string"&&Number.isInteger(item.target)&&item.target>0&&Number.isInteger(item.progress)&&item.progress>=0&&typeof item.claimed==="boolean"&&isSafeNumber(item.reward)).map(item=>({...item,progress:Math.min(item.progress,item.target)}))
@@ -517,7 +518,7 @@
     profiles=profiles.map(normalizeProfile);
     if(!profiles.some(profile=>profile.id===activeProfileId))activeProfileId=profiles[0].id;
     const activeProfile=profiles.find(profile=>profile.id===activeProfileId);
-    const store={coin:activeProfile.coin,xp:activeProfile.xp,score:activeProfile.score,name:activeProfile.name,avatar:activeProfile.avatar,owned:[...activeProfile.owned],equipped:{...activeProfile.equipped},scores:[...activeProfile.scores],treesPlanted:activeProfile.treesPlanted,missions:activeProfile.missions};
+    const store={coin:activeProfile.coin,xp:activeProfile.xp,score:activeProfile.score,name:activeProfile.name,avatar:activeProfile.avatar,owned:[...activeProfile.owned],equipped:{...activeProfile.equipped},scores:[...activeProfile.scores],treesPlanted:activeProfile.treesPlanted,wateringProgress:activeProfile.wateringProgress,missions:activeProfile.missions};
     let soundEnabled=localStorage.getItem("yy_sound_enabled")==="true",audioContext=null,selectedTree="",waterCount=0;
     const items=[
       {id:"green-hat",name:"Yeşil Şapka",price:30,preview:"green"},
@@ -611,12 +612,21 @@
       document.getElementById("asideName").textContent=store.name||"Misafir Oyuncu";
       document.getElementById("asideLevel").textContent="Seviye "+level();
       document.getElementById("treeCount").textContent=store.treesPlanted;
+      renderTreeProgress();
       document.getElementById("toggleSound").setAttribute("aria-pressed",String(soundEnabled));
       document.getElementById("toggleSound").textContent="Ses efektleri: "+(soundEnabled?"Açık":"Kapalı");
       renderProfileAvatar();
       document.getElementById("cleanCoin").textContent=store.coin+" Coin";
       applyCosmetics();
       renderMissions();
+    }
+    function renderTreeProgress(){
+      waterCount=store.wateringProgress;
+      document.getElementById("waterTree").textContent="Fidanı Sula ("+waterCount+"/3)";
+      document.getElementById("waterProgress").style.width=(waterCount/3*100)+"%";
+      document.getElementById("waterTree").disabled=!selectedTree||waterCount>=3;
+      document.getElementById("plantTree").disabled=!selectedTree||waterCount<3;
+      if(selectedTree)document.getElementById("treeInstructions").textContent=waterCount===3?"Fidan hazır. Şimdi bahçeye dikebilirsiniz.":selectedTree+" fidanı sulama: "+waterCount+" / 3.";
     }
     function renderProfileAvatar(){
       const initial=(store.name||"O").trim().charAt(0).toLocaleUpperCase("tr-TR")||"O";
@@ -677,9 +687,9 @@
       Object.assign(store,{
         coin:profile.coin,xp:profile.xp,score:profile.score,name:profile.name,avatar:profile.avatar,
         owned:[...profile.owned],equipped:{...profile.equipped},scores:[...profile.scores],
-        treesPlanted:profile.treesPlanted,missions:profile.missions
+        treesPlanted:profile.treesPlanted,wateringProgress:profile.wateringProgress,missions:profile.missions
       });
-      selectedTree="";waterCount=0;
+      selectedTree="";waterCount=store.wateringProgress;
       document.querySelectorAll("[data-tree]").forEach(option=>option.classList.remove("selected"));
       document.getElementById("waterTree").disabled=true;
       document.getElementById("plantTree").disabled=true;
@@ -767,14 +777,19 @@
       if(quizFinished)return;
       quizFinished=true;
       if(quizTimerId){clearInterval(quizTimerId);quizTimerId=null}
-      const bonus=quizCorrect===quizSet.length?20:0;store.coin+=bonus;
+      const perfect=quizCorrect===quizSet.length,bonus=perfect?20:0;
+      const watered=perfect&&store.wateringProgress<3;
+      if(watered){store.wateringProgress++;waterCount=store.wateringProgress}
+      store.coin+=bonus;
       const record={name:store.name||"Misafir",score:quizCorrect*10};store.scores.push(record);store.scores.sort((a,b)=>b.score-a.score);store.scores=store.scores.slice(0,10);save();update();
       document.getElementById("quizEyebrow").textContent="YARIŞMA TAMAMLANDI";
       document.getElementById("quizProgress").style.width=(timeExpired?quizIndex/quizSet.length*100:100)+"%";
-      document.getElementById("questionText").textContent=(timeExpired?"Süre doldu! ":"Tebrikler "+store.name+"! ")+quizCorrect+" soruyu doğru bildin."+(bonus?" Kusursuz tur bonusu: +20 coin.":"");
+      const waterResult=perfect?(watered?" Fidan sulandı ("+store.wateringProgress+"/3).":" Fidan zaten tamamen sulandı."):"";
+      document.getElementById("questionText").textContent=(timeExpired?"Süre doldu! ":"Tebrikler "+store.name+"! ")+quizCorrect+" soruyu doğru bildin."+(bonus?" Kusursuz tur bonusu: +20 coin.":"")+waterResult;
       document.getElementById("quizTimer").textContent=timeExpired?"Süre doldu.":quizMode==="timed"?"Süre tamamlandı.":"";
       document.querySelectorAll("[data-answer]").forEach(b=>b.style.display="none");
       document.getElementById("beginQuiz").textContent="Tekrar Oyna";
+      if(perfect)toast("Kusursuz test! "+(watered?"Fidan sulandı ("+store.wateringProgress+"/3).":"Fidan zaten tamamen sulandı.")+" +20 coin.");
     }
     document.querySelectorAll("[data-answer]").forEach(b=>b.addEventListener("click",()=>answer(b.dataset.answer)));
     document.getElementById("beginQuiz").addEventListener("click",()=>beginQuiz(quizMode));
@@ -840,25 +855,18 @@
       button.addEventListener("click",()=>sortAnswer(button.dataset.bin));
     });
     document.querySelectorAll("[data-tree]").forEach(button=>button.addEventListener("click",()=>{
-      selectedTree=button.dataset.tree;waterCount=0;
+      selectedTree=button.dataset.tree;waterCount=store.wateringProgress;
       document.querySelectorAll("[data-tree]").forEach(option=>option.classList.toggle("selected",option===button));
-      document.getElementById("waterTree").disabled=false;
-      document.getElementById("waterTree").textContent="Fidanı Sula (0/3)";
-      document.getElementById("plantTree").disabled=true;
-      document.getElementById("waterProgress").style.width="0%";
-      document.getElementById("treeInstructions").textContent=selectedTree+" fidanını büyütmek için üç kez sulayın.";
+      renderTreeProgress();
     }));
     document.getElementById("waterTree").addEventListener("click",()=>{
       if(!selectedTree||waterCount>=3)return;
-      waterCount++;playSound("correct");
-      document.getElementById("waterTree").textContent="Fidanı Sula ("+waterCount+"/3)";
-      document.getElementById("waterProgress").style.width=(waterCount/3*100)+"%";
-      document.getElementById("treeInstructions").textContent=waterCount===3?"Fidan hazır. Şimdi bahçeye dikebilirsiniz.":"Biraz daha su verin: "+waterCount+" / 3.";
-      if(waterCount===3){document.getElementById("plantTree").disabled=false;document.getElementById("waterTree").disabled=true;}
+      store.wateringProgress=Math.min(3,store.wateringProgress+1);waterCount=store.wateringProgress;
+      playSound("correct");save();update();
     });
     document.getElementById("plantTree").addEventListener("click",()=>{
       if(!selectedTree||waterCount<3)return;
-      store.treesPlanted++;store.coin+=20;store.score+=10;store.xp+=20;
+      store.treesPlanted++;store.wateringProgress=0;waterCount=0;store.coin+=20;store.score+=10;store.xp+=20;
       const gardenTree=document.getElementById("gardenTree");
       gardenTree.classList.remove("grown");void gardenTree.offsetWidth;gardenTree.classList.add("grown");
       gardenTree.setAttribute("aria-label",selectedTree+" fidanı büyüyor");
